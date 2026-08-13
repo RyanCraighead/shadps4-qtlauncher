@@ -1,9 +1,16 @@
 // SPDX-FileCopyrightText: Copyright 2025 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QCoreApplication>
 #include <QDockWidget>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QInputDialog>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QProgressDialog>
 #include <QStatusBar>
 
@@ -826,6 +833,7 @@ void MainWindow::CreateConnects() {
 
     // Package install.
     connect(ui->bootGameAct, &QAction::triggered, this, &MainWindow::BootGame);
+    connect(ui->installPkgAct, &QAction::triggered, this, &MainWindow::InstallPkg);
     connect(ui->gameInstallPathAct, &QAction::triggered, this, &MainWindow::InstallDirectory);
 
     // elf viewer
@@ -1129,6 +1137,209 @@ void MainWindow::BootGame() {
             StartEmulator(path);
         }
     }
+}
+
+QString MainWindow::FindPkgExtractorExecutable() {
+    if (!m_pkg_extractor_path.isEmpty() && QFileInfo::exists(m_pkg_extractor_path)) {
+        return m_pkg_extractor_path;
+    }
+
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates{
+        QDir(appDir).filePath("pkg_extractor.exe"),
+        QDir(appDir).filePath("ShadPs4Plus-PkgExtractor-1.1-windows/pkg_extractor.exe"),
+        QDir(appDir).filePath("../tools/ShadPs4Plus-PkgExtractor-1.1/"
+                              "ShadPs4Plus-PkgExtractor-1.1-windows/pkg_extractor.exe"),
+        QDir(appDir).filePath("../../../tools/ShadPs4Plus-PkgExtractor-1.1/"
+                              "ShadPs4Plus-PkgExtractor-1.1-windows/pkg_extractor.exe"),
+        QDir::current().filePath("pkg_extractor.exe"),
+        QDir::current().filePath("../tools/ShadPs4Plus-PkgExtractor-1.1/"
+                                 "ShadPs4Plus-PkgExtractor-1.1-windows/pkg_extractor.exe"),
+        QDir::current().filePath("../../../tools/ShadPs4Plus-PkgExtractor-1.1/"
+                                 "ShadPs4Plus-PkgExtractor-1.1-windows/pkg_extractor.exe"),
+    };
+
+    for (const QString& candidate : candidates) {
+        if (QFileInfo::exists(candidate)) {
+            m_pkg_extractor_path = QDir::cleanPath(candidate);
+            return m_pkg_extractor_path;
+        }
+    }
+
+    const QString selected = QFileDialog::getOpenFileName(
+        this, tr("Select pkg_extractor.exe"), appDir, tr("pkg_extractor.exe (pkg_extractor.exe)"));
+    if (!selected.isEmpty()) {
+        m_pkg_extractor_path = selected;
+    }
+    return m_pkg_extractor_path;
+}
+
+bool MainWindow::RunPkgExtractorProcess(const QString& extractor, const QStringList& arguments,
+                                        const QString& title, QByteArray* stdoutData,
+                                        QByteArray* stderrData) {
+    QProcess process;
+    const QFileInfo extractorInfo(extractor);
+    process.setWorkingDirectory(extractorInfo.absolutePath());
+    process.setProgram(extractor);
+    process.setArguments(arguments);
+    process.setProcessChannelMode(QProcess::SeparateChannels);
+
+    QProgressDialog progress(title, tr("Cancel"), 0, 0, this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(500);
+    progress.setAutoClose(false);
+
+    process.start();
+    if (!process.waitForStarted(5000)) {
+        QMessageBox::critical(this, tr("PKG Extraction"),
+                              tr("Could not start pkg_extractor.exe."));
+        return false;
+    }
+
+    while (process.state() != QProcess::NotRunning) {
+        process.waitForFinished(150);
+        if (stdoutData) {
+            stdoutData->append(process.readAllStandardOutput());
+        } else {
+            process.readAllStandardOutput();
+        }
+        if (stderrData) {
+            stderrData->append(process.readAllStandardError());
+        } else {
+            process.readAllStandardError();
+        }
+        QCoreApplication::processEvents();
+        if (progress.wasCanceled()) {
+            process.kill();
+            process.waitForFinished(3000);
+            return false;
+        }
+    }
+
+    if (stdoutData) {
+        stdoutData->append(process.readAllStandardOutput());
+    }
+    if (stderrData) {
+        stderrData->append(process.readAllStandardError());
+    }
+
+    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+}
+
+void MainWindow::InstallPkg() {
+    const QString extractor = FindPkgExtractorExecutable();
+    if (extractor.isEmpty()) {
+        QMessageBox::critical(this, tr("PKG Extraction"),
+                              tr("pkg_extractor.exe was not selected."));
+        return;
+    }
+
+    const QStringList pkgFiles = QFileDialog::getOpenFileNames(
+        this, tr("Install Packages (PKG)"), QDir::homePath(), tr("PKG File (*.PKG *.pkg)"));
+    if (pkgFiles.isEmpty()) {
+        return;
+    }
+
+    const auto installDirs = EmulatorSettings.GetAllGameInstallDirs();
+    QStringList enabledInstallDirs;
+    for (const auto& installDir : installDirs) {
+        if (!installDir.enabled) {
+            continue;
+        }
+        QString path;
+        Common::FS::PathToQString(path, installDir.path);
+        enabledInstallDirs.push_back(path);
+    }
+
+    if (enabledInstallDirs.isEmpty()) {
+        QMessageBox::critical(this, tr("PKG Extraction"),
+                              tr("No enabled game install folder is configured. Add one in "
+                                 "Settings -> Game Folders first."));
+        return;
+    }
+
+    bool ok = true;
+    QString gamesDir = enabledInstallDirs.first();
+    if (enabledInstallDirs.size() > 1) {
+        gamesDir = QInputDialog::getItem(this, tr("PKG Extraction"),
+                                         tr("Select the game install folder:"), enabledInstallDirs,
+                                         0, false, &ok);
+        if (!ok || gamesDir.isEmpty()) {
+            return;
+        }
+    }
+
+    QString addonDir;
+    Common::FS::PathToQString(addonDir, EmulatorSettings.GetAddonInstallDir());
+
+    for (int i = 0; i < pkgFiles.size(); ++i) {
+        const QString& pkgFile = pkgFiles[i];
+
+        QByteArray checkOut;
+        QByteArray checkErr;
+        QProcess checkProcess;
+        checkProcess.setWorkingDirectory(QFileInfo(extractor).absolutePath());
+        checkProcess.start(extractor, QStringList{pkgFile, "--check-type"});
+        if (!checkProcess.waitForFinished(30000)) {
+            checkProcess.kill();
+            QMessageBox::critical(this, tr("PKG Extraction"),
+                                  tr("Timed out while checking PKG type:\n%1").arg(pkgFile));
+            return;
+        }
+        checkOut = checkProcess.readAllStandardOutput();
+        checkErr = checkProcess.readAllStandardError();
+
+        const int typeCode = checkProcess.exitCode();
+        if (checkProcess.exitStatus() != QProcess::NormalExit ||
+            (typeCode != 101 && typeCode != 102 && typeCode != 103)) {
+            QMessageBox msgBox(this);
+            msgBox.setWindowTitle(tr("PKG Extraction"));
+            msgBox.setText(tr("The selected file does not look like an installable PKG:\n%1")
+                               .arg(pkgFile));
+            msgBox.setDetailedText(QString::fromLocal8Bit(checkOut + checkErr));
+            msgBox.exec();
+            return;
+        }
+
+        QString targetDir = gamesDir;
+        QString typeName = tr("game/update");
+        if (typeCode == 103) {
+            targetDir = addonDir;
+            typeName = tr("DLC");
+        } else if (typeCode == 101) {
+            typeName = tr("base game");
+        } else if (typeCode == 102) {
+            typeName = tr("game update");
+        }
+
+        std::error_code ec;
+        std::filesystem::create_directories(Common::FS::PathFromQString(targetDir), ec);
+        if (ec) {
+            QMessageBox::critical(this, tr("PKG Extraction"),
+                                  tr("Could not create install folder:\n%1").arg(targetDir));
+            return;
+        }
+
+        QByteArray extractOut;
+        QByteArray extractErr;
+        const QString title =
+            tr("Extracting PKG %1/%2 (%3)").arg(i + 1).arg(pkgFiles.size()).arg(typeName);
+        const bool extracted =
+            RunPkgExtractorProcess(extractor, QStringList{pkgFile, targetDir}, title, &extractOut,
+                                   &extractErr);
+        if (!extracted) {
+            QMessageBox msgBox(this);
+            msgBox.setWindowTitle(tr("PKG Extraction"));
+            msgBox.setText(tr("Failed to extract PKG:\n%1").arg(pkgFile));
+            msgBox.setDetailedText(QString::fromLocal8Bit(extractOut + extractErr));
+            msgBox.exec();
+            return;
+        }
+    }
+
+    QMessageBox::information(this, tr("PKG Extraction"),
+                             tr("PKG installation finished. The game list will refresh now."));
+    RefreshGameTable();
 }
 
 void MainWindow::InstallDirectory() {

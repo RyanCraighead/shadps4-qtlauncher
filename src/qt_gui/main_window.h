@@ -82,6 +82,11 @@ private:
     void PlayBackgroundMusic();
     QIcon RecolorIcon(const QIcon& icon, bool isWhite);
     void RestartEmulator();
+    void InstallPkg();
+    QString FindPkgExtractorExecutable();
+    bool RunPkgExtractorProcess(const QString& extractor, const QStringList& arguments,
+                                const QString& title, QByteArray* stdoutData = nullptr,
+                                QByteArray* stderrData = nullptr);
 
     bool isIconBlack = false;
     bool isTableList = true;
@@ -127,6 +132,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
     std::filesystem::path last_install_dir = "";
+    QString m_pkg_extractor_path;
     bool delete_file_on_install = false;
     bool use_for_all_queued = false;
 };

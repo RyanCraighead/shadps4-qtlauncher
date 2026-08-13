@@ -19,6 +19,9 @@ namespace Ui {
 class SettingsDialog;
 }
 
+class QCheckBox;
+class QDoubleSpinBox;
+
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
@@ -52,6 +55,7 @@ private:
     void GetPhysicalDevices();
     void SaveSettings();
     void RefreshAudioDevices();
+    void CreateBloodborneVrSettingsUi();
 
     void closeEvent(QCloseEvent* event) override;
 
@@ -68,4 +72,9 @@ private:
     std::unique_ptr<Ui::SettingsDialog> ui;
     std::shared_ptr<gui_settings> m_gui_settings;
     std::shared_ptr<IpcClient> m_ipc_client;
+
+    QGroupBox* m_bloodborne_vr_group_box = nullptr;
+    QCheckBox* m_bloodborne_first_person_camera_check_box = nullptr;
+    QDoubleSpinBox* m_bloodborne_first_person_camera_distance_spin_box = nullptr;
+    QDoubleSpinBox* m_bloodborne_first_person_forward_offset_spin_box = nullptr;
 };

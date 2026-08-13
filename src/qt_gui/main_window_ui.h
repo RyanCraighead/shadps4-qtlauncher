@@ -14,6 +14,7 @@ public:
     QSplitter* splitter;
     QTextEdit* logDisplay;
     QAction* bootGameAct;
+    QAction* installPkgAct;
     QAction* addElfFolderAct;
     QAction* shadFolderAct;
     QAction* exitAct;
@@ -101,6 +102,9 @@ public:
         bootGameAct = new QAction(MainWindow);
         bootGameAct->setObjectName("bootGameAct");
         bootGameAct->setIcon(QIcon(":images/play_icon.png"));
+        installPkgAct = new QAction(MainWindow);
+        installPkgAct->setObjectName("installPkgAct");
+        installPkgAct->setIcon(QIcon(":images/folder_icon.png"));
         addElfFolderAct = new QAction(MainWindow);
         addElfFolderAct->setObjectName("addElfFolderAct");
         addElfFolderAct->setIcon(QIcon(":images/folder_icon.png"));
@@ -333,6 +337,7 @@ public:
         menuBar->addAction(menuSettings->menuAction());
         menuBar->addAction(menuHelp->menuAction());
         menuFile->addAction(bootGameAct);
+        menuFile->addAction(installPkgAct);
         menuFile->addSeparator();
         menuFile->addAction(addElfFolderAct);
         menuFile->addAction(shadFolderAct);
@@ -395,6 +400,12 @@ public:
         addElfFolderAct->setText(
             QCoreApplication::translate("MainWindow", "Open/Add Elf Folder", nullptr));
         bootGameAct->setText(QCoreApplication::translate("MainWindow", "Boot Game", nullptr));
+        installPkgAct->setText(
+            QCoreApplication::translate("MainWindow", "Install Packages (PKG)", nullptr));
+#if QT_CONFIG(tooltip)
+        installPkgAct->setToolTip(QCoreApplication::translate(
+            "MainWindow", "Install application, update, or DLC from .pkg files", nullptr));
+#endif // QT_CONFIG(tooltip)
 #ifdef ENABLE_UPDATER
         updaterAct->setText(
             QCoreApplication::translate("MainWindow", "Check for Updates", nullptr));

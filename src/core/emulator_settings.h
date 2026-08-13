@@ -458,6 +458,29 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(VulkanSettings, gpu_id, renderdoc_enabled, vk
                                    pipeline_cache_archived)
 
 // -------------------------------
+// VR settings
+// -------------------------------
+struct VRSettings {
+    Setting<bool> bloodborne_first_person_camera_enabled{false};
+    Setting<float> bloodborne_first_person_camera_distance_meters{0.05f};
+    Setting<float> bloodborne_first_person_forward_offset_meters{3.45f};
+
+    std::vector<OverrideItem> GetOverrideableFields() const {
+        return std::vector<OverrideItem>{
+            make_override<VRSettings>("bloodborne_first_person_camera_enabled",
+                                      &VRSettings::bloodborne_first_person_camera_enabled),
+            make_override<VRSettings>("bloodborne_first_person_camera_distance_meters",
+                                      &VRSettings::bloodborne_first_person_camera_distance_meters),
+            make_override<VRSettings>("bloodborne_first_person_forward_offset_meters",
+                                      &VRSettings::bloodborne_first_person_forward_offset_meters),
+        };
+    }
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(VRSettings, bloodborne_first_person_camera_enabled,
+                                   bloodborne_first_person_camera_distance_meters,
+                                   bloodborne_first_person_forward_offset_meters)
+
+// -------------------------------
 // Main manager
 // -------------------------------
 class EmulatorSettingsImpl {
@@ -515,6 +538,7 @@ private:
     AudioSettings m_audio{};
     GPUSettings m_gpu{};
     VulkanSettings m_vulkan{};
+    VRSettings m_vr{};
     ConfigMode m_configMode{ConfigMode::Default};
 
     static std::shared_ptr<EmulatorSettingsImpl> s_instance;
@@ -566,6 +590,9 @@ public:
     }
     std::vector<OverrideItem> GetVulkanOverrideableFields() const {
         return m_vulkan.GetOverrideableFields();
+    }
+    std::vector<OverrideItem> GetVROverrideableFields() const {
+        return m_vr.GetOverrideableFields();
     }
     std::vector<std::string> GetAllOverrideableKeys() const;
 
@@ -691,6 +718,14 @@ public:
     SETTING_FORWARD_BOOL(m_vulkan, VkGuestMarkersEnabled, vkguest_markers)
     SETTING_FORWARD_BOOL(m_vulkan, PipelineCacheEnabled, pipeline_cache_enabled)
     SETTING_FORWARD_BOOL(m_vulkan, PipelineCacheArchived, pipeline_cache_archived)
+
+    // VR settings
+    SETTING_FORWARD_BOOL(m_vr, BloodborneFirstPersonCameraEnabled,
+                         bloodborne_first_person_camera_enabled)
+    SETTING_FORWARD(m_vr, BloodborneFirstPersonCameraDistanceMeters,
+                    bloodborne_first_person_camera_distance_meters)
+    SETTING_FORWARD(m_vr, BloodborneFirstPersonForwardOffsetMeters,
+                    bloodborne_first_person_forward_offset_meters)
 
 #undef SETTING_FORWARD
 #undef SETTING_FORWARD_BOOL

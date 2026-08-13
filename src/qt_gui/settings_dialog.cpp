@@ -6,9 +6,12 @@
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <QCompleter>
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QDirIterator>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QHoverEvent>
 #include <QMessageBox>
 #include <SDL3/SDL.h>
@@ -157,6 +160,10 @@ SettingsDialog::SettingsDialog(std::shared_ptr<gui_settings> gui_settings,
         // Experimental tab
         ui->tabWidgetSettings->setTabVisible(8, false);
         ui->chooseHomeTabComboBox->removeItem(8);
+    }
+
+    if (is_game_specific && (gs_serial == "CUSA00900" || gs_serial == "CUSA03173")) {
+        CreateBloodborneVrSettingsUi();
     }
 
     // to do: unhide when implemented
@@ -611,6 +618,46 @@ SettingsDialog::SettingsDialog(std::shared_ptr<gui_settings> gui_settings,
     Polling = QtConcurrent::run(&SettingsDialog::PollSDLevents, this);
 }
 
+void SettingsDialog::CreateBloodborneVrSettingsUi() {
+    m_bloodborne_vr_group_box = new QGroupBox(tr("Bloodborne VR Camera"), this);
+    m_bloodborne_vr_group_box->setObjectName("bloodborneVrCameraGroupBox");
+
+    m_bloodborne_first_person_camera_check_box =
+        new QCheckBox(tr("First-person camera"), m_bloodborne_vr_group_box);
+    m_bloodborne_first_person_camera_check_box->setObjectName(
+        "bloodborneFirstPersonCameraCheckBox");
+
+    m_bloodborne_first_person_camera_distance_spin_box =
+        new QDoubleSpinBox(m_bloodborne_vr_group_box);
+    m_bloodborne_first_person_camera_distance_spin_box->setObjectName(
+        "bloodborneFirstPersonCameraDistanceSpinBox");
+    m_bloodborne_first_person_camera_distance_spin_box->setRange(0.0, 1.0);
+    m_bloodborne_first_person_camera_distance_spin_box->setDecimals(2);
+    m_bloodborne_first_person_camera_distance_spin_box->setSingleStep(0.01);
+    m_bloodborne_first_person_camera_distance_spin_box->setSuffix(tr(" m"));
+
+    m_bloodborne_first_person_forward_offset_spin_box =
+        new QDoubleSpinBox(m_bloodborne_vr_group_box);
+    m_bloodborne_first_person_forward_offset_spin_box->setObjectName(
+        "bloodborneFirstPersonForwardOffsetSpinBox");
+    m_bloodborne_first_person_forward_offset_spin_box->setRange(0.0, 5.0);
+    m_bloodborne_first_person_forward_offset_spin_box->setDecimals(2);
+    m_bloodborne_first_person_forward_offset_spin_box->setSingleStep(0.05);
+    m_bloodborne_first_person_forward_offset_spin_box->setSuffix(tr(" m"));
+
+    auto* layout = new QFormLayout(m_bloodborne_vr_group_box);
+    layout->addRow(m_bloodborne_first_person_camera_check_box);
+    layout->addRow(tr("Camera distance"), m_bloodborne_first_person_camera_distance_spin_box);
+    layout->addRow(tr("Forward offset"), m_bloodborne_first_person_forward_offset_spin_box);
+
+    ui->experimentalVLayout->insertWidget(0, m_bloodborne_vr_group_box);
+
+    m_bloodborne_vr_group_box->installEventFilter(this);
+    m_bloodborne_first_person_camera_check_box->installEventFilter(this);
+    m_bloodborne_first_person_camera_distance_spin_box->installEventFilter(this);
+    m_bloodborne_first_person_forward_offset_spin_box->installEventFilter(this);
+}
+
 void SettingsDialog::closeEvent(QCloseEvent* event) {
     if (!is_game_saving) {
         ui->backgroundImageOpacitySlider->setValue(backgroundImageOpacitySlider_backup);
@@ -709,6 +756,14 @@ void SettingsDialog::LoadValuesFromConfig() {
     ui->readbacksModeComboBox->setCurrentIndex(EmulatorSettings.GetReadbacksMode());
     ui->readbackLinearImagesCheckBox->setChecked(EmulatorSettings.IsReadbackLinearImagesEnabled());
     ui->dmaCheckBox->setChecked(EmulatorSettings.IsDirectMemoryAccessEnabled());
+    if (m_bloodborne_first_person_camera_check_box != nullptr) {
+        m_bloodborne_first_person_camera_check_box->setChecked(
+            EmulatorSettings.IsBloodborneFirstPersonCameraEnabled());
+        m_bloodborne_first_person_camera_distance_spin_box->setValue(
+            EmulatorSettings.GetBloodborneFirstPersonCameraDistanceMeters());
+        m_bloodborne_first_person_forward_offset_spin_box->setValue(
+            EmulatorSettings.GetBloodborneFirstPersonForwardOffsetMeters());
+    }
     ui->neoCheckBox->setChecked(EmulatorSettings.IsNeo());
     ui->devkitCheckBox->setChecked(EmulatorSettings.IsDevKit());
     ui->networkConnectedCheckBox->setChecked(EmulatorSettings.IsConnectedToNetwork());
@@ -1073,6 +1128,14 @@ void SettingsDialog::updateNoteTextEdit(const QString& elementName) {
         text = tr("Enable Readback Linear Images:\\nEnables async downloading of GPU modified linear images.\\nMight fix issues in some games.");
     } else if (elementName == "dmemGroupBox") {
         text = tr("Additional DMem Allocation:\\nForces allocation of the specified amount of additional DMem. Crashes or causes issues in some games.");
+    } else if (elementName == "bloodborneVrCameraGroupBox") {
+        text = tr("Bloodborne VR Camera:\\nGame-specific VR camera tuning written to the emulator's VR config section.");
+    } else if (elementName == "bloodborneFirstPersonCameraCheckBox") {
+        text = tr("First-person camera:\\nMoves the Bloodborne camera close to the player viewpoint for VR testing.");
+    } else if (elementName == "bloodborneFirstPersonCameraDistanceSpinBox") {
+        text = tr("First-person camera distance:\\nSets the in-game camera distance while first-person camera mode is enabled.");
+    } else if (elementName == "bloodborneFirstPersonForwardOffsetSpinBox") {
+        text = tr("First-person forward offset:\\nMoves the VR camera forward in meters while first-person camera mode is enabled.");
     }
 
     // clang-format on
@@ -1100,6 +1163,16 @@ void SettingsDialog::UpdateSettings(bool is_specific) {
     EmulatorSettings.SetReadbackLinearImagesEnabled(ui->readbackLinearImagesCheckBox->isChecked(),
                                                     is_specific);
     EmulatorSettings.SetDirectMemoryAccessEnabled(ui->dmaCheckBox->isChecked(), is_specific);
+    if (m_bloodborne_first_person_camera_check_box != nullptr) {
+        EmulatorSettings.SetBloodborneFirstPersonCameraEnabled(
+            m_bloodborne_first_person_camera_check_box->isChecked(), is_specific);
+        EmulatorSettings.SetBloodborneFirstPersonCameraDistanceMeters(
+            static_cast<float>(m_bloodborne_first_person_camera_distance_spin_box->value()),
+            is_specific);
+        EmulatorSettings.SetBloodborneFirstPersonForwardOffsetMeters(
+            static_cast<float>(m_bloodborne_first_person_forward_offset_spin_box->value()),
+            is_specific);
+    }
     EmulatorSettings.SetDevKit(ui->devkitCheckBox->isChecked(), is_specific);
     EmulatorSettings.SetNeo(ui->neoCheckBox->isChecked(), is_specific);
     EmulatorSettings.SetConnectedToNetwork(ui->networkConnectedCheckBox->isChecked(), is_specific);
